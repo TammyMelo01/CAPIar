@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum IntegrationType {
+  META
+  SURI
+  WEBHOOK
+  WHATSAPP
+}
+
+enum ConversationStage {
+  NEW
+  ENGAGED
+  QUALIFIED
+  PROPOSAL
+  WON
+  LOST
+}
+
+enum ConversionStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model Tenant {
+  id           String            @id @default(cuid())
+  name         String
+  slug         String            @unique
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  users        User[]
+  integrations Integration[]
+  links        TrackingLink[]
+  leads        Lead[]
+  events       ConversionEvent[]
+  webhooks     WebhookEndpoint[]
+  conversations Conversation[]
+}
+
+model User {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String   @unique
+  role      String   @default("admin")
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+}
+
+model Integration {
+  id        String          @id @default(cuid())
+  tenantId  String
+  type      IntegrationType
+  name      String
+  enabled   Boolean         @default(true)
+  config    Json
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  tenant    Tenant          @relation(fields: [tenantId], references: [id])
+}
+
+model TrackingLink {
+  id          String   @id @default(cuid())
+  tenantId    String
+  slug        String   @unique
+  label       String
+  destination String
+  defaultText String?
+  campaign    String?
+  source      String?
+  medium      String?
+  content     String?
+  createdAt   DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  clicks      Click[]
+}
+
+model Click {
+  id             String       @id @default(cuid())
+  trackingLinkId String
+  clickId        String       @unique
+  ipAddress      String?
+  userAgent      String?
+  referrer       String?
+  fbclid         String?
+  gclid          String?
+  fbc            String?
+  fbp            String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmContent     String?
+  utmTerm        String?
+  rawParams      Json?
+  createdAt      DateTime     @default(now())
+  link           TrackingLink @relation(fields: [trackingLinkId], references: [id])
+  conversations  Conversation[]
+}
+
+model Lead {
+  id            String         @id @default(cuid())
+  tenantId      String
+  externalId    String?
+  name          String?
+  phone         String?
+  email         String?
+  firstSeenAt   DateTime       @default(now())
+  lastSeenAt    DateTime       @default(now())
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  conversations Conversation[]
+
+  @@index([tenantId, phone])
+  @@index([tenantId, email])
+}
+
+model Conversation {
+  id          String             @id @default(cuid())
+  tenantId    String
+  leadId      String
+  clickId     String?
+  externalId  String?
+  channel     String             @default("whatsapp")
+  stage       ConversationStage  @default(NEW)
+  startedAt   DateTime           @default(now())
+  lastEventAt DateTime           @default(now())
+  lead        Lead               @relation(fields: [leadId], references: [id])
+  click       Click?             @relation(fields: [clickId], references: [clickId])
+  tenant      Tenant             @relation(fields: [tenantId], references: [id])
+  messages    Message[]
+  events      ConversationEvent[]
+
+  @@index([tenantId, externalId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  externalId     String?
+  role           String
+  text           String
+  sentAt         DateTime
+  metadata       Json?
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+}
+
+model ConversationEvent {
+  id             String       @id @default(cuid())
+  conversationId String
+  type           String
+  value          Decimal?
+  currency       String?
+  payload        Json?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+}
+
+model ConversionEvent {
+  id              String           @id @default(cuid())
+  tenantId        String
+  eventId         String           @unique
+  eventName       String
+  actionSource    String
+  status          ConversionStatus @default(PENDING)
+  payload         Json
+  metaResponse    Json?
+  lastError       String?
+  attempts        Int              @default(0)
+  scheduledAt     DateTime         @default(now())
+  sentAt          DateTime?
+  createdAt       DateTime         @default(now())
+  tenant          Tenant           @relation(fields: [tenantId], references: [id])
+}
+
+model WebhookEndpoint {
+  id          String            @id @default(cuid())
+  tenantId    String
+  url         String
+  description String?
+  enabled     Boolean           @default(true)
+  events      String[]
+  secret      String?
+  createdAt   DateTime          @default(now())
+  tenant      Tenant            @relation(fields: [tenantId], references: [id])
+  deliveries  WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id         String          @id @default(cuid())
+  endpointId String
+  eventType  String
+  payload    Json
+  statusCode Int?
+  response   String?
+  error      String?
+  createdAt  DateTime        @default(now())
+  endpoint   WebhookEndpoint @relation(fields: [endpointId], references: [id])
+}
